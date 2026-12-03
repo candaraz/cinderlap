@@ -1,53 +1,114 @@
-import { findStartFinishDistance, pointAtDistance, wrapCircuitDistance } from './track-caldera-hook.js';
-
-export const CINDERLAP_CAR_NAMES = ['PLAYER', 'EMBER', 'CINDER', 'ASH', 'MAGMA', 'OBSIDIAN'];
-
-export const FIELD_SIZE = 6;
-export const TOTAL_LAPS = 3;
+// The six CINDERLAP car silhouettes, colours, roof numbers and handling/pace stats.
+export const CAR_NAMES = ['GT LONGNOSE', 'STUBBY HATCH', 'OPEN-WHEEL', 'WIDE MUSCLE', 'WEDGE SUPERCAR', 'BOXY RALLY'];
 
 export const CAR_ROSTER = [
-  { id: 'player', name: 'PLAYER', color: '#49e6ff', shape: 'gt', isPlayer: true,  topSpeed: 300, accel: 210, grip: 1.00, brake: 320, number: 1 },
-  { id: 'rival1', name: 'EMBER',  color: '#ff4d4d', shape: 'openwheel', isPlayer: false, topSpeed: 310, accel: 200, grip: 0.95, brake: 300, number: 2 },
-  { id: 'rival2', name: 'CINDER', color: '#ff9a3c', shape: 'hatch', isPlayer: false, topSpeed: 285, accel: 190, grip: 0.92, brake: 290, number: 3 },
-  { id: 'rival3', name: 'ASH',     color: '#ffd64d', shape: 'muscle', isPlayer: false, topSpeed: 275, accel: 230, grip: 1.05, brake: 330, number: 4 },
-  { id: 'rival4', name: 'MAGMA',   color: '#5cff7a', shape: 'wedge', isPlayer: false, topSpeed: 300, accel: 205, grip: 0.99, brake: 310, number: 5 },
-  { id: 'rival5', name: 'OBSIDIAN',color: '#b36cff', shape: 'rally', isPlayer: false, topSpeed: 290, accel: 215, grip: 1.01, brake: 315, number: 6 },
+  { id: 0, name: 'CINDER', silhouette: 'gt', color: '#e23b2f', accent: '#ffd27a', number: '07', pace: 1.00, handling: 0.95, grip: 0.9, length: 34, width: 16 },
+  { id: 1, name: 'BLAZE', silhouette: 'hatch', color: '#3a7bd5', accent: '#a9d6ff', number: '22', pace: 0.97, handling: 1.05, grip: 0.95, length: 26, width: 17 },
+  { id: 2, name: 'APEX', silhouette: 'openwheel', color: '#f2c94c', accent: '#fff3b0', number: '03', pace: 1.05, handling: 1.10, grip: 0.85, length: 30, width: 14 },
+  { id: 3, name: 'TORQUE', silhouette: 'muscle', color: '#2fbf71', accent: '#b8f0d0', number: '11', pace: 0.94, handling: 0.88, grip: 1.0, length: 32, width: 20 },
+  { id: 4, name: 'VOLT', silhouette: 'wedge', color: '#9b59b6', accent: '#e6c8ff', number: '19', pace: 1.08, handling: 1.00, grip: 0.88, length: 33, width: 15 },
+  { id: 5, name: 'DUST', silhouette: 'rally', color: '#e67e22', accent: '#ffe0b2', number: '44', pace: 0.99, handling: 1.02, grip: 1.05, length: 28, width: 18 },
 ];
 
-export function makeCarState(entry, index) {
-  return {
-    id: entry.id, name: entry.name, color: entry.color, shape: entry.shape, isPlayer: entry.isPlayer,
-    topSpeed: entry.topSpeed, accel: entry.accel, grip: entry.grip, brake: entry.brake, number: entry.number,
-    index, x: 0, y: 0, angle: 0, speed: 0, lateralSpeed: 0, totalDistance: 0, lapDistance: 0, lap: 1,
-    lastTrackDistance: 0, finished: false, finishTime: 0, drifting: false, smoke: [], sparks: [], skidMarks: [],
-    controls: { accel: 0, brake: 0, steer: 0, handbrake: false }, exhaust: [], gridSlot: index + 1,
-  };
-}
+export const PLAYER_INDEX = 0;
 
-export function spawnStartingGrid(circuit) {
-  const startS = findStartFinishDistance(circuit);
-  const cars = CAR_ROSTER.map((entry, index) => makeCarState(entry, index));
-  const columns = 2;
-  for (let i = 0; i < cars.length; i++) {
-    const car = cars[i];
-    const row = Math.floor(i / columns);
-    const col = i % columns;
-    const lateralOffset = (col === 0 ? -1 : 1) * 13;
-    const behind = 52 + row * 36;
-    const dist = startS - behind;
-    const pt = pointAtDistance(circuit, dist);
-    car.x = pt.x + pt.nx * lateralOffset;
-    car.y = pt.y + pt.ny * lateralOffset;
-    car.angle = pt.angle;
-    car.totalDistance = -behind;
-    car.lastTrackDistance = wrapCircuitDistance(circuit, dist);
-    car.lap = 1;
+export function drawCar(ctx, car, x, y, angle, opts = {}) {
+  const L = car.length, W = car.width;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  // body
+  ctx.fillStyle = car.color;
+  if (car.silhouette === 'gt') {
+    ctx.beginPath();
+    ctx.moveTo(-L * 0.35, -W * 0.5);
+    ctx.lineTo(L * 0.55, -W * 0.5);
+    ctx.lineTo(L * 0.7, -W * 0.2);
+    ctx.lineTo(L * 0.7, W * 0.2);
+    ctx.lineTo(L * 0.55, W * 0.5);
+    ctx.lineTo(-L * 0.35, W * 0.5);
+    ctx.lineTo(-L * 0.5, W * 0.25);
+    ctx.lineTo(-L * 0.5, -W * 0.25);
+    ctx.closePath();
+    ctx.fill();
+    // long nose
+    ctx.fillStyle = car.accent;
+    ctx.fillRect(L * 0.45, -2, L * 0.2, 4);
+  } else if (car.silhouette === 'hatch') {
+    ctx.fillStyle = car.color;
+    ctx.beginPath();
+    ctx.roundRect(-L * 0.45, -W * 0.5, L * 0.9, W, 6);
+    ctx.fill();
+    ctx.fillStyle = car.accent;
+    ctx.fillRect(-L * 0.1, -W * 0.35, L * 0.35, W * 0.7);
+  } else if (car.silhouette === 'openwheel') {
+    ctx.fillStyle = car.color;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, L * 0.45, W * 0.35, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // wheels
+    ctx.fillStyle = '#111';
+    ctx.fillRect(-L * 0.5, -W * 0.6, 6, 4);
+    ctx.fillRect(-L * 0.5, W * 0.2, 6, 4);
+    ctx.fillRect(L * 0.35, -W * 0.6, 6, 4);
+    ctx.fillRect(L * 0.35, W * 0.2, 6, 4);
+    ctx.fillStyle = car.accent;
+    ctx.fillRect(-L * 0.15, -2, L * 0.3, 4);
+  } else if (car.silhouette === 'muscle') {
+    ctx.fillStyle = car.color;
+    ctx.beginPath();
+    ctx.moveTo(-L * 0.45, -W * 0.5);
+    ctx.lineTo(L * 0.4, -W * 0.55);
+    ctx.lineTo(L * 0.55, -W * 0.35);
+    ctx.lineTo(L * 0.55, W * 0.35);
+    ctx.lineTo(L * 0.4, W * 0.55);
+    ctx.lineTo(-L * 0.45, W * 0.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = car.accent;
+    ctx.fillRect(-L * 0.2, -W * 0.15, L * 0.5, W * 0.3);
+  } else if (car.silhouette === 'wedge') {
+    ctx.fillStyle = car.color;
+    ctx.beginPath();
+    ctx.moveTo(L * 0.65, 0);
+    ctx.lineTo(L * 0.1, -W * 0.5);
+    ctx.lineTo(-L * 0.5, -W * 0.4);
+    ctx.lineTo(-L * 0.5, W * 0.4);
+    ctx.lineTo(L * 0.1, W * 0.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = car.accent;
+    ctx.fillRect(-L * 0.3, -1.5, L * 0.5, 3);
+  } else if (car.silhouette === 'rally') {
+    ctx.fillStyle = car.color;
+    ctx.beginPath();
+    ctx.rect(-L * 0.45, -W * 0.5, L * 0.9, W);
+    ctx.fill();
+    // roof box
+    ctx.fillStyle = car.accent;
+    ctx.fillRect(-L * 0.2, -W * 0.35, L * 0.4, W * 0.7);
+    ctx.fillStyle = '#222';
+    ctx.fillRect(L * 0.3, -W * 0.45, 8, 3);
   }
-  return cars;
-}
-
-export function paceScore(car) { return car.topSpeed * car.accel * car.grip; }
-
-export function simulateFeatureRace(cars) {
-  return [...cars].sort((a, b) => paceScore(b) - paceScore(a)).map((c, i) => ({ position: i + 1, id: c.id, name: c.name, time: (120 + i * 3.2).toFixed(2) }));
+  // roof number
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold 9px monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(car.number, 0, -W * 0.05);
+  // spoiler for some
+  if (car.silhouette === 'gt' || car.silhouette === 'wedge') {
+    ctx.fillStyle = '#111';
+    ctx.fillRect(-L * 0.5, -W * 0.55, 4, W * 1.1);
+  }
+  // white outline ring for player
+  if (opts.player) {
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, L * 0.6, W * 0.7, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.restore();
+  // YOU tag handled by caller
 }

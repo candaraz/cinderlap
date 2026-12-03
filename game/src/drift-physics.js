@@ -1,104 +1,62 @@
-export const DRIFT_PHYSICS = { maxAngleDeg: 40, smokeSize: 16 };
+// Drift physics: car movement, slip angle, slide marks.
+export const DRIFT_NAME = 'CINDERLAP drift model';
 
-import { pointAtDistance, findStartFinishDistance, CIRCUIT_HALF_WIDTH, BARRIER_DISTANCE } from './track-caldera-hook.js';
-import { TOTAL_LAPS } from './car-roster.js';
-import { nearestCircuitSample, isOnAsphalt, runoffDepth, travelDelta, cornerSpeedLimit } from './track-caldera-hook.js';
-
-export const SPEED_TO_KMH = 0.5;
-
-export function spawnBarrierSparks(car, count = 6) {
-  for (let i = 0; i < count; i++) {
-    car.sparks.push({ x: car.x, y: car.y, vx: (Math.random() - 0.5) * 160, vy: (Math.random() - 0.5) * 160, life: 0.4 + Math.random() * 0.25, maxLife: 0.65 });
-  }
+export function createCarState(car, x, y, angle) {
+  return { car, x, y, angle, vx: 0, vy: 0, speed: 0, slip: 0, steer: 0, smoke: 0, slideMarks: [] };
 }
 
-export function applyDriftSmoke(car) {
-  if (!car.drifting || Math.abs(car.speed) < 20) return;
-  const perpX = -Math.sin(car.angle);
-  const perpY = Math.cos(car.angle);
-  const rearCx = car.x - Math.cos(car.angle) * 14;
-  const rearCy = car.y - Math.sin(car.angle) * 14;
-  for (const side of [-1, 1]) {
-    const rx = rearCx + perpX * side * 6;
-    const ry = rearCy + perpY * side * 6;
-    car.smoke.push({ x: rx, y: ry, vx: (Math.random() - 0.5) * 24, vy: (Math.random() - 0.5) * 24, life: 0.8 + Math.random() * 0.35, maxLife: 1.1, size: 10 + Math.random() * 6 });
-  }
-}
-
-export function updateCarParticles(car, dt) {
-  for (const p of car.smoke) { p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt; p.vx *= 0.96; p.vy *= 0.96; }
-  car.smoke = car.smoke.filter((p) => p.life > 0);
-  for (const s of car.sparks) { s.x += s.vx * dt; s.y += s.vy * dt; s.life -= dt; s.vx *= 0.9; s.vy *= 0.9; }
-  car.sparks = car.sparks.filter((s) => s.life > 0);
-  for (const e of car.exhaust || []) { e.x += e.vx * dt; e.y += e.vy * dt; e.life -= dt; e.vx *= 0.95; e.vy *= 0.95; }
-  car.exhaust = (car.exhaust || []).filter((e) => e.life > 0);
-}
-
-export function updateCarPhysics(car, circuit, dt, isPlayer) {
-  const c = car.controls || { accel: 0, brake: 0, steer: 0, handbrake: false };
-  car.drifting = !!c.handbrake && Math.abs(car.speed) > 20;
-
-  const onAsphalt = isOnAsphalt(circuit, car.x, car.y);
-  const depth = runoffDepth(circuit, car.x, car.y);
-  let maxSpeed = car.topSpeed;
-  if (!onAsphalt) maxSpeed *= 0.55;
-  if (depth > 0) maxSpeed *= Math.max(0.35, 1 - depth * 0.06);
-
-  const limit = cornerSpeedLimit(circuit, car.totalDistance, 100, car.grip * 190);
-  if (Number.isFinite(limit)) maxSpeed = Math.min(maxSpeed, limit);
-
-  if (c.accel > 0) car.speed += car.accel * dt * c.accel;
-  if (c.brake > 0) car.speed -= car.brake * dt * c.brake;
-  if (c.accel === 0 && c.brake === 0) car.speed *= (1 - 0.35 * dt);
-  if (car.speed > maxSpeed) car.speed = Math.max(maxSpeed, car.speed - car.brake * dt * 2.5);
-  if (car.speed < -car.topSpeed * 0.35) car.speed = -car.topSpeed * 0.35;
-
-  const speedFactor = Math.min(1, Math.abs(car.speed) / 60);
-  const gripFactor = car.drifting ? 0.32 : car.grip;
-  const turnRate = 2.5 * speedFactor * (car.drifting ? 1.7 : 1.0) * gripFactor;
-  car.angle += c.steer * turnRate * dt;
-
-  car.x += Math.cos(car.angle) * car.speed * dt;
-  car.y += Math.sin(car.angle) * car.speed * dt;
-
-  if (!onAsphalt) { car.speed *= 0.982; if (depth > 6) car.speed *= 0.965; }
-
-  if (car.drifting && onAsphalt) {
-    car.skidMarks.push({ x: car.x - Math.cos(car.angle) * 10, y: car.y - Math.sin(car.angle) * 10, angle: car.angle, life: 8 });
-    if (car.skidMarks.length > 260) car.skidMarks.shift();
-  }
-  for (const m of car.skidMarks) m.life -= dt * 0.05;
-  car.skidMarks = car.skidMarks.filter((m) => m.life > 0);
-
-  const nearest = nearestCircuitSample(circuit, car.x, car.y);
-  if (nearest.distance > BARRIER_DISTANCE) {
-    const dist = nearest.distance || 1;
-    const dirX = (car.x - nearest.sample.x) / dist;
-    const dirY = (car.y - nearest.sample.y) / dist;
-    car.x = nearest.sample.x + dirX * BARRIER_DISTANCE;
-    car.y = nearest.sample.y + dirY * BARRIER_DISTANCE;
-    if (Math.abs(car.speed) > 40) spawnBarrierSparks(car, 5);
-    car.speed *= 0.32;
-  }
-
-  const newTrack = nearestCircuitSample(circuit, car.x, car.y).s;
-  const delta = travelDelta(circuit, car.lastTrackDistance, newTrack);
-  if (delta > 0) { car.totalDistance += delta; car.lastTrackDistance = newTrack; }
-  else { car.lastTrackDistance = newTrack; }
-  const lapLen = circuit.length;
-  car.lap = Math.min(TOTAL_LAPS + 1, Math.floor(car.totalDistance / lapLen) + 1);
-  if (car.lap > TOTAL_LAPS && !car.finished) { car.finished = true; car.finishTime = performance.now(); }
-
-  updateCarParticles(car, dt);
-  applyDriftSmoke(car);
-  // exhaust puffs when accelerating
-  if (c.accel > 0 && Math.abs(car.speed) < car.topSpeed) {
-    car.exhaust = car.exhaust || [];
-    if (Math.random() < 0.3) {
-      car.exhaust.push({ x: car.x - Math.cos(car.angle) * 16, y: car.y - Math.sin(car.angle) * 16, vx: -Math.cos(car.angle) * 20 + (Math.random()-0.5)*10, vy: -Math.sin(car.angle)*20 + (Math.random()-0.5)*10, life: 0.6, maxLife: 0.6, size: 4 + Math.random()*3 });
+export function updateCarPhysics(state, input, dt, trackModule) {
+  const car = state.car;
+  const accel = 220, brake = 320, maxSpeed = 320 * (car.pace || 1);
+  const steerRate = 2.6 * (car.handling || 1);
+  const grip = car.grip || 1;
+  // input: {throttle, brake, steer, handbrake}
+  if (input.throttle) state.speed += accel * dt;
+  if (input.brake) state.speed -= brake * dt;
+  if (!input.throttle && !input.brake) state.speed *= Math.pow(0.985, dt * 60);
+  state.speed = Math.max(-40, Math.min(maxSpeed, state.speed));
+  // steering
+  const steerInput = (input.left ? -1 : 0) + (input.right ? 1 : 0);
+  state.steer += (steerInput - state.steer) * Math.min(1, dt * 8);
+  // handbrake reduces grip
+  const hb = input.handbrake ? 0.4 : 1.0;
+  const turnAuthority = Math.min(1, Math.abs(state.speed) / 60);
+  state.angle += state.steer * steerRate * turnAuthority * dt * (state.speed >= 0 ? 1 : -1);
+  // velocity vector
+  const vx = Math.cos(state.angle) * state.speed;
+  const vy = Math.sin(state.angle) * state.speed;
+  // blend
+  state.vx += (vx - state.vx) * Math.min(1, dt * (6 * grip * hb));
+  state.vy += (vy - state.vy) * Math.min(1, dt * (6 * grip * hb));
+  state.x += state.vx * dt;
+  state.y += state.vy * dt;
+  // slip angle
+  const velAng = Math.atan2(state.vy, state.vx);
+  state.slip = state.angle - velAng;
+  while (state.slip > Math.PI) state.slip -= Math.PI * 2;
+  while (state.slip < -Math.PI) state.slip += Math.PI * 2;
+  // slide marks
+  const slipMag = Math.abs(state.slip);
+  if (slipMag > 0.25 && Math.abs(state.speed) > 80) {
+    state.smoke = Math.min(1, state.smoke + dt * 2);
+    // record mark point at rear wheels
+    const rx = state.x - Math.cos(state.angle) * (car.length * 0.4);
+    const ry = state.y - Math.sin(state.angle) * (car.length * 0.4);
+    const last = state.slideMarks[state.slideMarks.length - 1];
+    if (!last || Math.hypot(rx - last.x, ry - last.y) > 4) {
+      state.slideMarks.push({ x: rx, y: ry, w: 6 + slipMag * 8 });
+      if (state.slideMarks.length > 200) state.slideMarks.shift();
     }
+  } else {
+    state.smoke = Math.max(0, state.smoke - dt * 3);
   }
-  updateCarParticles(car, 0);
+  // off-track slow
+  if (trackModule && !trackModule.isOnTrack(state.x, state.y)) {
+    state.speed *= Math.pow(0.92, dt * 60);
+  }
+  return state;
 }
 
-export { updateCarPhysics as updateDriftPhysics };
+export function slipDegrees(state) {
+  return state.slip * 180 / Math.PI;
+}
