@@ -2,20 +2,14 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Cinderlap</title>
+<title>Cinderlap v2</title>
 <style>
   html, body { margin: 0; padding: 0; background: #0d0809; overflow: hidden; }
   canvas { display: block; }
-  #hud { display: none; }
 </style>
 </head>
 <body>
 <canvas id="game" width="1280" height="720"></canvas>
-<div id="hud">
-  <span id="lap"></span>
-  <span id="speed"></span>
-  <span id="position"></span>
-</div>
 <script type="module">
   import { initCinderlap } from './src/race-engine.js';
   initCinderlap(document.getElementById('game'));

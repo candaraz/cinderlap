@@ -1,9 +1,6 @@
-/**
- * createKeyboard is what this file is for: it tracks which keys are held and exposes a small
- * readable state the race engine and cars query each frame.
- */
+export const KEYBOARD_INPUT = true;
 
-export function createKeyboard() {
+export function createKeyboardInput() {
   const keys = { up: false, down: false, left: false, right: false, space: false, enter: false, r: false };
   const pressed = { enter: false, r: false };
 
@@ -25,19 +22,11 @@ export function createKeyboard() {
   };
   const upHandler = (e) => setKey(e.code, false);
 
-  function attach() {
-    window.addEventListener('keydown', downHandler);
-    window.addEventListener('keyup', upHandler);
-  }
-  function detach() {
-    window.removeEventListener('keydown', downHandler);
-    window.removeEventListener('keyup', upHandler);
-  }
-  function consumePressed(name) {
-    const v = pressed[name];
-    pressed[name] = false;
-    return v;
-  }
+  function attach() { window.addEventListener('keydown', downHandler); window.addEventListener('keyup', upHandler); }
+  function detach() { window.removeEventListener('keydown', downHandler); window.removeEventListener('keyup', upHandler); }
+  function consumePressed(name) { const v = pressed[name]; pressed[name] = false; return v; }
 
   return { keys, attach, detach, consumePressed };
 }
+
+export { createKeyboardInput as createKeyboard };

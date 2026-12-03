@@ -1,16 +1,14 @@
-/**
- * initCinderlap is what this file is for: it owns the race state machine (title, countdown, racing,
- * finished), counts laps, finishes the race and drives the render loop, including shot staging.
- */
+export const RACE_ENGINE = true;
 
-import { buildCircuitPath, findStartFinishDistance, pointAtDistance } from './circuit-layout.js';
+import { buildCircuitPath, findStartFinishDistance, pointAtDistance } from './track-caldera-hook.js';
 import { spawnStartingGrid } from './car-roster.js';
-import { updateCarPhysics, SPEED_TO_KMH, updateCarParticles } from './car-physics.js';
-import { steerRivalCars } from './rival-ai.js';
-import { drawTrackScene, drawCar, drawSmoke, drawSkidMarks } from './track-renderer.js';
-import { drawHud, drawCountdown, drawRaceBanners, drawResultsPanel, drawTitleOverlay } from './race-hud.js';
+import { updateCarPhysics, SPEED_TO_KMH, updateCarParticles } from './drift-physics.js';
+import { steerRivalCars } from './ai-rubber-band.js';
+import { drawTrackScene, drawCar, drawSmoke, drawSkidMarks, drawSpeedStreaks, drawDropShadows, drawScrapeStreak } from './track-renderer.js';
+import { drawHud, drawCountdown, drawRaceBanners, drawResultsStrip, drawTitleOverlay, drawDriftPopup } from './hud-race.js';
 import { createKeyboard } from './keyboard-input.js';
 import { stageShot, parseShotQuery } from './shot-staging.js';
+import { updateEmbers, drawEmbers } from './particles-embers-sparks.js';
 
 const W = 1280;
 const H = 720;
@@ -40,6 +38,10 @@ export function initCinderlap(canvas) {
     lapTimes: [],
     bestLap: 0,
     frozen: false,
+    embers: [],
+    scrapeStreak: null,
+    driftPopup: false,
+    wavingFlag: false,
   };
 
   function resetRace() {
@@ -55,6 +57,9 @@ export function initCinderlap(canvas) {
     state.lapStartTime = 0;
     state.lapTimes = [];
     state.bestLap = 0;
+    state.embers = [];
+    state.scrapeStreak = null;
+    state.driftPopup = false;
     state.mode = 'title';
   }
 
@@ -74,18 +79,13 @@ export function initCinderlap(canvas) {
     const sorted = [...state.cars].sort((a, b) => b.totalDistance - a.totalDistance);
     const pos = sorted.indexOf(state.player) + 1;
     const bestLap = state.lapTimes.length ? Math.min(...state.lapTimes) : state.elapsed / 3;
-    state.result = {
-      position: pos,
-      total: state.cars.length,
-      totalTime: state.elapsed,
-      bestLap,
-    };
+    state.result = { position: pos, total: state.cars.length, totalTime: state.elapsed, bestLap };
     state.position = pos;
+    state.bestLap = bestLap;
   }
 
   resetRace();
 
-  // shot staging
   const { shot, seed } = parseShotQuery();
   if (shot) {
     stageShot(shot, seed, state, circuit);
@@ -102,6 +102,7 @@ export function initCinderlap(canvas) {
     lastTime = now;
 
     if (state.frozen) {
+      state.embers = updateEmbers(state.embers, dt);
       render();
       requestAnimationFrame(update);
       return;
@@ -135,46 +136,31 @@ export function initCinderlap(canvas) {
         updateCarPhysics(car, circuit, dt, car.isPlayer);
         updateCarParticles(car, dt);
       }
+      state.embers = updateEmbers(state.embers, dt);
 
-      // position
       const sorted = [...state.cars].sort((a, b) => b.totalDistance - a.totalDistance);
       state.position = sorted.indexOf(state.player) + 1;
 
-      // lap timing
       if (state.player.lap > state.lastPlayerLap) {
         const lapTime = state.elapsed - state.lapStartTime;
         state.lapTimes.push(lapTime);
         state.lapStartTime = state.elapsed;
         state.lastPlayerLap = state.player.lap;
+        if (state.lapTimes.length) state.bestLap = Math.min(...state.lapTimes);
       }
       if (state.player.lap >= 3) state.finalLapBanner = true;
 
       if (state.player.finished) finishRace();
 
-      // input transitions
-      if (keyboard.consumePressed('r')) {
-        resetRace();
-        startCountdown();
-      }
-      if (keyboard.consumePressed('enter')) {
-        // ignore during race
-      }
+      if (keyboard.consumePressed('r')) { resetRace(); startCountdown(); }
     }
 
     if (state.mode === 'finished') {
-      if (keyboard.consumePressed('r')) {
-        resetRace();
-        startCountdown();
-      }
+      if (keyboard.consumePressed('r')) { resetRace(); startCountdown(); }
     }
 
     if (state.mode === 'title') {
-      if (keyboard.consumePressed('enter')) {
-        startCountdown();
-      }
-      if (keyboard.consumePressed('r')) {
-        // no-op
-      }
+      if (keyboard.consumePressed('enter')) startCountdown();
     }
 
     render();
@@ -183,24 +169,34 @@ export function initCinderlap(canvas) {
 
   function render() {
     drawTrackScene(ctx, circuit);
+    drawDropShadows(ctx, state.cars);
     drawSkidMarks(ctx, state.cars);
     for (const car of state.cars) drawSmoke(ctx, car);
-    for (const car of state.cars) drawCar(ctx, car);
+    // speed streaks behind fastest cars (never over cars): draw before cars? streaks behind, okay before cars
+    if (state.mode === 'racing') drawSpeedStreaks(ctx, state.cars.filter(c => Math.abs(c.speed) > 250).slice(0, 2));
+    for (const car of state.cars) {
+      const showTag = (state.mode === 'racing') && car.isPlayer;
+      drawCar(ctx, car, { shadow: false, ring: showTag, tag: showTag });
+    }
+    if (state.scrapeStreak) drawScrapeStreak(ctx, state.scrapeStreak);
+    drawEmbers(ctx, state.embers);
     if (state.mode === 'title') {
       drawTitleOverlay(ctx);
     } else if (state.mode === 'countdown') {
+      state.lap = state.player.lap;
+      drawHud(ctx, state);
       drawCountdown(ctx, state.countdown);
     } else {
       state.lap = state.player.lap;
       drawHud(ctx, state);
       drawRaceBanners(ctx, state);
-      if (state.mode === 'finished' && state.result) {
-        drawResultsPanel(ctx, state.result);
+      if (state.driftPopup) drawDriftPopup(ctx, state.player);
+      if (state.mode === 'finished') {
+        drawResultsStrip(ctx, state.cars);
       }
     }
   }
 
-  // initial render
   render();
   requestAnimationFrame(update);
 

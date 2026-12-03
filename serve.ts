@@ -1,5 +1,3 @@
-// Cinderlap's static server: `node serve.ts` serves game/ on http://localhost:8080 so the game and its
-// screenshot stages can be opened in a browser. No dependencies, no build step.
 import { createReadStream, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join, normalize, sep } from 'node:path';
@@ -38,5 +36,5 @@ createServer((request, response) => {
   response.writeHead(200, { 'content-type': contentTypes[extname(target)] ?? 'application/octet-stream' });
   createReadStream(target).pipe(response);
 }).listen(port, () => {
-  console.log(`Cinderlap is racing at http://localhost:${port}`);
+  console.log(`Cinderlap v2 is racing at http://localhost:${port}`);
 });

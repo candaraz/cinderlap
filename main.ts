@@ -31,11 +31,11 @@ function main() {
   try {
     const dossier = buildDossier(outputDir, caps);
     writeFileSync(join(outputDir, 'dossier.json'), dossier);
-    console.log(`Cinderlap hand-in written to ${outputDir}`);
+    console.log(`Cinderlap v2 hand-in written to ${outputDir}`);
   } catch (err) {
     console.error('Refusal report:');
     console.error(err && err.message ? err.message : err);
-    if (err && err.limit) console.error(`limit: ${err.limit}`);
+    if (err && err.limit) console.error('limit: ' + err.limit);
     console.error('Hand-in refused: no dossier.json written.');
     process.exit(1);
   }
